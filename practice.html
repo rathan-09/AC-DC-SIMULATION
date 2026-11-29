@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AC-DC Rectifier Lab | MU FE Physics</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0;font-family:'Segoe UI',monospace}
+  body{background:#050811;color:#e2e8f0;height:100vh;display:flex;flex-direction:column;padding:12px;gap:10px;overflow:hidden}
+  .top{display:flex;justify-content:space-between;align-items:center;gap:10px;background:#0b1120;border:1px solid #1e293b;padding:10px 16px;border-radius:8px}
+  .top h1{font-size:16px;color:#38bdf8;letter-spacing:1px}
+  .stats{display:flex;gap:18px;font-size:13px;flex-wrap:wrap}
+  .stats b{color:#10b981;font-size:15px}
+  .main{flex:1;display:grid;grid-template-columns:1fr 1.6fr;gap:10px;min-height:0}
+  canvas{width:100%;height:100%;background:#03060c;border:1px solid #1e293b;border-radius:8px;display:block}
+  .bar{display:grid;grid-template-columns:repeat(5,1fr);gap:12px;background:#0b1120;border:1px solid #1e293b;padding:10px 16px;border-radius:8px;align-items:center;font-size:12px}
+  select{width:100%;margin-top:4px;background:#1e293b;color:#fff;border:1px solid #334155;padding:5px 6px;border-radius:4px}
+  input[type=range]{width:100%;margin-top:6px;accent-color:#38bdf8;cursor:pointer}
+  @media(max-width:760px),(max-height:520px){
+    body{height:auto;min-height:100vh;overflow:auto}
+    .top{align-items:flex-start;flex-direction:column;gap:8px}
+    .main{grid-template-columns:1fr;grid-template-rows:260px 340px}
+    .bar{grid-template-columns:repeat(2,1fr)}
+    .bar>div:last-child{grid-column:1/-1}
+  }
+</style>
+</head>
+<body>
+  <div class="top">
+    <h1>⚡ MU FE PHYSICS LAB // AC-DC RECTIFIER &amp; HARMONIC ANALYZER</h1>
+    <div class="stats" id="hud">
+      <span>Vdc: <b id="hud-vdc">0.00V</b></span>
+      <span>Vrms: <b id="hud-vrms">0.00V</b></span>
+      <span>Ripple γ: <b id="hud-gamma">0.000</b></span>
+      <span>Eff η: <b id="hud-eff">0.0%</b></span>
+    </div>
+  </div>
+  <div class="main">
+    <canvas id="c1"></canvas>
+    <canvas id="c2"></canvas>
+  </div>
+  <div class="bar">
+    <div>TOPOLOGY<select id="m"><option value="b">Full-Wave Bridge (4D)</option><option value="h">Half-Wave (1D)</option></select></div>
+    <div>CAPACITOR FILTER<select id="f"><option value="1">ACTIVE (Shunt C)</option><option value="0">BYPASSED (Raw DC)</option></select></div>
+    <div>ZENER REGULATOR<select id="z"><option value="0">OFF</option><option value="1">ON (5.1V Clamp*)</option></select></div>
+    <div>PEAK INPUT Vm: <span id="vt">12V</span><input type="range" id="v" min="6" max="15" value="12" step="0.5"></div>
+    <div>CAPACITANCE C: <span id="ct">100µF</span><input type="range" id="c" min="10" max="500" value="100" step="10"></div>
+  </div>
+<script>
+const c1=document.getElementById('c1'),x1=c1.getContext('2d');
+const c2=document.getElementById('c2'),x2=c2.getContext('2d');
+const elM=document.getElementById('m'),elF=document.getElementById('f'),elZ=document.getElementById('z');
+const elV=document.getElementById('v'),elC=document.getElementById('c');
+const elVt=document.getElementById('vt'),elCt=document.getElementById('ct');
+const elVdc=document.getElementById('hud-vdc'),elVrms=document.getElementById('hud-vrms');
+const elGamma=document.getElementById('hud-gamma'),elEff=document.getElementById('hud-eff');
+const R=1000, freq=50, step=1/12000, windowSec=0.06;
+const maxSamples=Math.round(windowSec/step); // 720 samples = 60ms (3 full 50Hz cycles)
+const simSpeed=0.012; // 12ms simulated per real second (~1.67s per 50Hz cycle)
+let simTime=0, capacitorVoltage=0, timeAcc=0, lastTs=null, lastZenerActive=false;
+let inputHistory=[], outputHistory=[];
+function syncCanvas(canvas,ctx){
+  const dpr=Math.min(window.devicePixelRatio||1,2);
+  const w=canvas.clientWidth, h=canvas.clientHeight;
+  const tw=Math.round(w*dpr), th=Math.round(h*dpr);
+  if(canvas.width!==tw||canvas.height!==th){canvas.width=tw;canvas.height=th;}
+  ctx.setTransform(dpr,0,0,dpr,0,0);
+  return {w,h};
+}
+function setText(el,val){if(el.textContent!==val)el.textContent=val;}
+function diode(x,y,a,on,isZener=false){
+  x1.save();x1.translate(x,y);x1.rotate(a);
+  x1.strokeStyle=on?'#38bdf8':'#334155';
+  x1.fillStyle=on?'rgba(56,189,248,.3)':'rgba(0,0,0,0)';
+  x1.shadowColor='#38bdf8';x1.shadowBlur=on?12:0;x1.lineWidth=2;
+  x1.beginPath();x1.moveTo(-8,-8);x1.lineTo(-8,8);x1.lineTo(8,0);x1.closePath();x1.fill();x1.stroke();
+  x1.beginPath();x1.moveTo(8,-8);x1.lineTo(8,8);
+  if(isZener){x1.moveTo(8,-8);x1.lineTo(5,-11);x1.moveTo(8,8);x1.lineTo(11,11);}
+  x1.stroke();x1.restore();
+}
+function rectifiedInput(t,Vm,mode){
+  const v=Vm*Math.sin(2*Math.PI*freq*t);
+  return mode==='h'?Math.max(0,v-0.7):Math.max(0,Math.abs(v)-1.4);
+}
+function stepPhysics(mode,filter,zener,Vm,C){
+  const raw=rectifiedInput(simTime,Vm,mode);
+  if(filter){
+    if(raw>capacitorVoltage) capacitorVoltage=raw; // peak charging (idealized diode conduction)
+    else capacitorVoltage*=Math.exp(-step/(R*C)); // load discharge
+  }else capacitorVoltage=raw;
+  let out=capacitorVoltage;
+  // Simplified Zener model: voltage clamp, not a full load/current model.
+  lastZenerActive=Boolean(zener&&out>5.1);
+  if(zener)out=Math.min(out,5.1);
+  inputHistory.push(raw);
+  outputHistory.push(out);
+  if(inputHistory.length>maxSamples){inputHistory.shift();outputHistory.shift();}
+  simTime+=step;
+}
+// Pre-warm one 60ms window so initial display and steady-state metrics are immediately populated.
+(function init(){
+  const mode=elM.value, filter=+elF.value, zener=+elZ.value, Vm=+elV.value, C=+elC.value*1e-6;
+  for(let i=0;i<maxSamples;i++) stepPhysics(mode,filter,zener,Vm,C);
+})();
+function drawCircuit(w,h,mode,filter,zener){
+  x1.clearRect(0,0,w,h);
+  if(w<20||h<20)return;
+  x1.strokeStyle='rgba(56,189,248,.06)';x1.lineWidth=1;
+  for(let i=0;i<w;i+=20){x1.beginPath();x1.moveTo(i,0);x1.lineTo(i,h);x1.stroke();}
+  for(let i=0;i<h;i+=20){x1.beginPath();x1.moveTo(0,i);x1.lineTo(w,i);x1.stroke();}
+  const VW=380, VH=220, cy=110;
+  const s=Math.min((w-16)/VW,(h-16)/VH,1.5);
+  x1.save();
+  x1.translate(w/2-(VW*s)/2,h/2-(VH*s)/2);
+  x1.scale(s,s);
+  const pos=Math.sin(2*Math.PI*freq*simTime)>=0;
+  x1.strokeStyle='#94a3b8';x1.lineWidth=2;
+  x1.beginPath();x1.arc(45,cy,20,0,Math.PI*2);x1.stroke();
+  x1.beginPath();x1.moveTo(35,cy);x1.quadraticCurveTo(40,cy-8,45,cy);x1.quadraticCurveTo(50,cy+8,55,cy);x1.stroke();
+  x1.fillStyle='#38bdf8';x1.font='11px monospace';x1.fillText('50Hz AC',22,cy+35);
+  x1.strokeStyle='#475569';x1.lineWidth=2;x1.beginPath();
+  x1.moveTo(45,cy-20);x1.lineTo(45,cy-65);x1.lineTo(140,cy-65);
+  x1.moveTo(45,cy+20);x1.lineTo(45,cy+65);x1.lineTo(140,cy+65);
+  x1.moveTo(185,cy);x1.lineTo(345,cy);
+  x1.moveTo(95,cy);x1.lineTo(95,cy+85);x1.lineTo(345,cy+85);
+  x1.stroke();
+  const diagAngle=Math.atan2(65,45);
+  if(mode==='h'){
+    x1.beginPath();x1.moveTo(140,cy-65);x1.lineTo(185,cy);x1.moveTo(140,cy+65);x1.lineTo(95,cy);x1.stroke();
+    diode(162,cy-32,diagAngle,pos);
+  }else{
+    x1.beginPath();x1.moveTo(140,cy-65);x1.lineTo(185,cy);x1.lineTo(140,cy+65);x1.lineTo(95,cy);x1.closePath();x1.stroke();
+    diode(162,cy-32,diagAngle,pos);diode(118,cy+32,diagAngle,pos);
+    diode(162,cy+32,-diagAngle,!pos);diode(118,cy-32,-diagAngle,!pos);
+  }
+  if(filter){
+    x1.strokeStyle='#10b981';x1.beginPath();
+    x1.moveTo(265,cy);x1.lineTo(265,cy+38);
+    x1.moveTo(253,cy+38);x1.lineTo(277,cy+38);
+    x1.moveTo(253,cy+46);x1.lineTo(277,cy+46);
+    x1.moveTo(265,cy+46);x1.lineTo(265,cy+85);
+    x1.stroke();x1.fillStyle='#10b981';x1.fillText('C',242,cy+46);
+  }
+  if(zener){
+    x1.strokeStyle='#f43f5e';x1.beginPath();x1.moveTo(305,cy);x1.lineTo(305,cy+85);x1.stroke();
+    diode(305,cy+42,-Math.PI/2,lastZenerActive,true);
+    x1.fillStyle='#f43f5e';x1.fillText('5.1V*',288,cy+22);
+  }
+  x1.strokeStyle='#f59e0b';x1.strokeRect(338,cy+22,14,40);
+  x1.beginPath();x1.moveTo(345,cy);x1.lineTo(345,cy+22);x1.moveTo(345,cy+62);x1.lineTo(345,cy+85);x1.stroke();
+  x1.fillStyle='#f59e0b';x1.fillText('RL 1kΩ',320,cy+100);
+  x1.restore();
+}
+function drawScope(W,H,mode,filter,zener){
+  x2.clearRect(0,0,W,H);
+  if(W<20||H<20)return;
+  const my=H*0.70, sy=(my-24)/16;
+  x2.strokeStyle='rgba(56,189,248,.07)';x2.lineWidth=1;
+  for(let i=0;i<W;i+=W/12){x2.beginPath();x2.moveTo(i,0);x2.lineTo(i,H);x2.stroke();}
+  for(let i=0;i<H;i+=H/8){x2.beginPath();x2.moveTo(0,i);x2.lineTo(W,i);x2.stroke();}
+  x2.strokeStyle='#334155';x2.beginPath();x2.moveTo(0,my);x2.lineTo(W,my);x2.stroke();
+  x2.fillStyle='#64748b';x2.font='10px monospace';
+  [5,10,15].forEach(v=>{
+    const y=my-v*sy;
+    x2.strokeStyle='rgba(148,163,184,.12)';
+    x2.beginPath();x2.moveTo(0,y);x2.lineTo(W,y);x2.stroke();
+    x2.fillText(v+'V',6,y-3);
+  });
+  // Rectified input reference trace
+  x2.strokeStyle='#475569';x2.lineWidth=1.5;x2.beginPath();
+  const nLen=inputHistory.length;
+  for(let i=0;i<nLen;i++){
+    const px=i*(W-1)/Math.max(1,nLen-1), y=my-inputHistory[i]*sy;
+    i?x2.lineTo(px,y):x2.moveTo(px,y);
+  }
+  x2.stroke();
+  // Output trace
+  x2.strokeStyle='#38bdf8';x2.lineWidth=2.5;x2.shadowColor='#38bdf8';x2.shadowBlur=8;x2.beginPath();
+  let sum=0,sumSq=0,min=Infinity,max=-Infinity;
+  for(let i=0;i<outputHistory.length;i++){
+    const v=outputHistory[i], px=i*(W-1)/Math.max(1,outputHistory.length-1), y=my-v*sy;
+    i?x2.lineTo(px,y):x2.moveTo(px,y);
+    sum+=v;sumSq+=v*v;if(v<min)min=v;if(v>max)max=v;
+  }
+  x2.stroke();x2.shadowBlur=0;
+  const N=Math.max(1,outputHistory.length), vdc=sum/N, vrms=Math.sqrt(sumSq/N);
+  const rippleRms=Math.sqrt(Math.max(0,vrms*vrms-vdc*vdc));
+  const gamma=vdc>0?rippleRms/vdc:0, eff=vrms>0?(vdc/vrms)**2*100:0;
+  x2.fillStyle='#94a3b8';x2.font='11px monospace';
+  x2.fillText('OUTPUT RIPPLE (RECENT 60 ms)',14,H-68);
+  const barVals=[
+    Math.min(1,vdc/15),
+    Math.min(1,gamma),
+    mode==='b'?0.812:0.406,
+    outputHistory.length?Math.min(1,(max-min)/15):0,
+    zener?0.2:0.75
+  ];
+  const labels=['DC LEVEL','RIPPLE RMS','TUF*','VARIATION','ZENER*'];
+  const colors=['#38bdf8','#10b981','#f59e0b','#a855f7','#f43f5e'];
+  const slotW=(W-28)/5, barW=Math.min(85,Math.max(24,slotW-10));
+  x2.font=(W<420?'9px':'11px')+' monospace';
+  barVals.forEach((val,idx)=>{
+    const bx=14+idx*slotW, bh=Math.min(44,Math.max(0,val)*44);
+    x2.fillStyle=colors[idx];
+    x2.fillRect(bx,H-16-bh,barW,bh);
+    x2.fillStyle='#94a3b8';
+    x2.fillText(labels[idx],bx,H-4);
+  });
+  setText(elVdc,vdc.toFixed(2)+'V');
+  setText(elVrms,vrms.toFixed(2)+'V');
+  setText(elGamma,gamma.toFixed(3));
+  setText(elEff,eff.toFixed(1)+'%');
+}
+function loop(ts){
+  if(lastTs===null)lastTs=ts;
+  const dt=Math.min(0.05,Math.max(0,(ts-lastTs)/1000));
+  lastTs=ts;
+  const mode=elM.value, filter=+elF.value, zener=+elZ.value;
+  const Vm=+elV.value, C=+elC.value*1e-6;
+  setText(elVt,Vm+'V');
+  setText(elCt,(C*1e6).toFixed(0)+'µF');
+  timeAcc+=dt*simSpeed;
+  while(timeAcc>=step){
+    stepPhysics(mode,filter,zener,Vm,C);
+    timeAcc-=step;
+  }
+  const s1=syncCanvas(c1,x1);
+  drawCircuit(s1.w,s1.h,mode,filter,zener);
+  const s2=syncCanvas(c2,x2);
+  drawScope(s2.w,s2.h,mode,filter,zener);
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
