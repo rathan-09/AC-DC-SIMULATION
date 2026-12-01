@@ -7,37 +7,52 @@
 <style>
   *{box-sizing:border-box;margin:0;padding:0;font-family:'Segoe UI',monospace}
   body{background:#050811;color:#e2e8f0;height:100vh;display:flex;flex-direction:column;padding:12px;gap:10px;overflow:hidden}
-  .top{display:flex;justify-content:space-between;align-items:center;gap:10px;background:#0b1120;border:1px solid #1e293b;padding:10px 16px;border-radius:8px}
-  .top h1{font-size:16px;color:#38bdf8;letter-spacing:1px}
-  .stats{display:flex;gap:18px;font-size:13px;flex-wrap:wrap}
+  .top{display:flex;justify-content:space-between;align-items:center;gap:10px;background:#0b1120;border:1px solid #1e293b;padding:10px 16px;border-radius:8px;flex-wrap:wrap}
+  .top h1{font-size:15px;color:#38bdf8;letter-spacing:1px}
+  .top-right{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+  .stats{display:flex;gap:16px;font-size:13px;flex-wrap:wrap}
   .stats b{color:#10b981;font-size:15px}
-  .main{flex:1;display:grid;grid-template-columns:1fr 1.6fr;gap:10px;min-height:0}
+  .audio-btn{background:#1e293b;color:#cbd5e1;border:1px solid #334155;padding:5px 10px;border-radius:6px;font-size:12px;cursor:pointer;font-family:inherit;transition:background .15s,border-color .15s,color .15s}
+  .audio-btn:hover{border-color:#38bdf8;color:#fff}
+  .audio-btn.on{background:rgba(16,185,129,.18);border-color:#10b981;color:#34d399}
+  .main{flex:1;display:grid;grid-template-columns:1fr 1.45fr 1.05fr;gap:10px;min-height:0}
   canvas{width:100%;height:100%;background:#03060c;border:1px solid #1e293b;border-radius:8px;display:block}
-  .bar{display:grid;grid-template-columns:repeat(5,1fr);gap:12px;background:#0b1120;border:1px solid #1e293b;padding:10px 16px;border-radius:8px;align-items:center;font-size:12px}
+  #c3{cursor:pointer}
+  .bar{display:grid;grid-template-columns:repeat(6,1fr);gap:10px;background:#0b1120;border:1px solid #1e293b;padding:10px 16px;border-radius:8px;align-items:center;font-size:12px}
   select{width:100%;margin-top:4px;background:#1e293b;color:#fff;border:1px solid #334155;padding:5px 6px;border-radius:4px}
   input[type=range]{width:100%;margin-top:6px;accent-color:#38bdf8;cursor:pointer}
+  @media(max-width:1080px){
+    body{height:auto;min-height:100vh;overflow:auto}
+    .main{grid-template-columns:1fr 1.2fr;grid-template-rows:300px 340px}
+    #c3{grid-column:1/-1}
+    .bar{grid-template-columns:repeat(3,1fr)}
+  }
   @media(max-width:760px),(max-height:520px){
     body{height:auto;min-height:100vh;overflow:auto}
     .top{align-items:flex-start;flex-direction:column;gap:8px}
-    .main{grid-template-columns:1fr;grid-template-rows:260px 340px}
+    .main{grid-template-columns:1fr;grid-template-rows:250px 320px 350px}
+    #c3{grid-column:auto}
     .bar{grid-template-columns:repeat(2,1fr)}
-    .bar>div:last-child{grid-column:1/-1}
   }
 </style>
 </head>
 <body>
   <div class="top">
     <h1>⚡ MU FE PHYSICS LAB // AC-DC RECTIFIER &amp; HARMONIC ANALYZER</h1>
-    <div class="stats" id="hud">
-      <span>Vdc: <b id="hud-vdc">0.00V</b></span>
-      <span>Vrms: <b id="hud-vrms">0.00V</b></span>
-      <span>Ripple γ: <b id="hud-gamma">0.000</b></span>
-      <span>Eff η: <b id="hud-eff">0.0%</b></span>
+    <div class="top-right">
+      <div class="stats" id="hud">
+        <span>Vdc: <b id="hud-vdc">0.00V</b></span>
+        <span>Vrms: <b id="hud-vrms">0.00V</b></span>
+        <span>Ripple γ: <b id="hud-gamma">0.000</b></span>
+        <span>Eff η: <b id="hud-eff">0.0%</b></span>
+      </div>
+      <button type="button" id="audio-btn" class="audio-btn" aria-pressed="false">🔇 AUDIO OFF</button>
     </div>
   </div>
   <div class="main">
     <canvas id="c1"></canvas>
     <canvas id="c2"></canvas>
+    <canvas id="c3" title="Click a device card to connect it as the primary circuit load"></canvas>
   </div>
   <div class="bar">
     <div>TOPOLOGY<select id="m"><option value="b">Full-Wave Bridge (4D)</option><option value="h">Half-Wave (1D)</option></select></div>
@@ -45,20 +60,37 @@
     <div>ZENER REGULATOR<select id="z"><option value="0">OFF</option><option value="1">ON (5.1V Clamp*)</option></select></div>
     <div>PEAK INPUT Vm: <span id="vt">12V</span><input type="range" id="v" min="6" max="15" value="12" step="0.5"></div>
     <div>CAPACITANCE C: <span id="ct">100µF</span><input type="range" id="c" min="10" max="500" value="100" step="10"></div>
+    <div>REACTIVE LOAD<select id="d"><option value="motor">DC Motor (PMDC)</option><option value="lamp">Filament Lamp</option><option value="led">LED Driver (2V Vf)</option><option value="buzzer">AC Ripple Buzzer</option></select></div>
   </div>
 <script>
 const c1=document.getElementById('c1'),x1=c1.getContext('2d');
 const c2=document.getElementById('c2'),x2=c2.getContext('2d');
+const c3=document.getElementById('c3'),x3=c3.getContext('2d');
 const elM=document.getElementById('m'),elF=document.getElementById('f'),elZ=document.getElementById('z');
-const elV=document.getElementById('v'),elC=document.getElementById('c');
+const elV=document.getElementById('v'),elC=document.getElementById('c'),elD=document.getElementById('d');
 const elVt=document.getElementById('vt'),elCt=document.getElementById('ct');
 const elVdc=document.getElementById('hud-vdc'),elVrms=document.getElementById('hud-vrms');
 const elGamma=document.getElementById('hud-gamma'),elEff=document.getElementById('hud-eff');
+const elAudioBtn=document.getElementById('audio-btn');
+
 const R=1000, freq=50, step=1/12000, windowSec=0.06;
 const maxSamples=Math.round(windowSec/step); // 720 samples = 60ms (3 full 50Hz cycles)
 const simSpeed=0.012; // 12ms simulated per real second (~1.67s per 50Hz cycle)
 let simTime=0, capacitorVoltage=0, timeAcc=0, lastTs=null, lastZenerActive=false;
+let lastRaw=0, lastOut=0;
 let inputHistory=[], outputHistory=[];
+
+// Reactive load states (updated each frame from instantaneous & window telemetry)
+const dev={
+  motorRpm:0, motorAngle:0, motorMin:0, motorMax:0, motorCurMa:0,
+  lampHeat:0, lampAvg:0, lampPowerMw:0,
+  ledMa:0, ledLevel:0, ledDuty:0,
+  buzzerCone:0, rippleAmp:0, buzzerPhase:0
+};
+
+// Optional Web Audio synthesizer for audible ripple hum + motor whir (muted by default)
+let audioCtx=null, audioOn=false, motorOsc=null, motorGain=null, rippleOsc=null, rippleGain=null;
+
 function syncCanvas(canvas,ctx){
   const dpr=Math.min(window.devicePixelRatio||1,2);
   const w=canvas.clientWidth, h=canvas.clientHeight;
@@ -68,6 +100,8 @@ function syncCanvas(canvas,ctx){
   return {w,h};
 }
 function setText(el,val){if(el.textContent!==val)el.textContent=val;}
+function clamp(v,lo,hi){return Math.max(lo,Math.min(hi,v));}
+
 function diode(x,y,a,on,isZener=false){
   x1.save();x1.translate(x,y);x1.rotate(a);
   x1.strokeStyle=on?'#38bdf8':'#334155';
@@ -78,10 +112,12 @@ function diode(x,y,a,on,isZener=false){
   if(isZener){x1.moveTo(8,-8);x1.lineTo(5,-11);x1.moveTo(8,8);x1.lineTo(11,11);}
   x1.stroke();x1.restore();
 }
+
 function rectifiedInput(t,Vm,mode){
   const v=Vm*Math.sin(2*Math.PI*freq*t);
   return mode==='h'?Math.max(0,v-0.7):Math.max(0,Math.abs(v)-1.4);
 }
+
 function stepPhysics(mode,filter,zener,Vm,C){
   const raw=rectifiedInput(simTime,Vm,mode);
   if(filter){
@@ -92,38 +128,161 @@ function stepPhysics(mode,filter,zener,Vm,C){
   // Simplified Zener model: voltage clamp, not a full load/current model.
   lastZenerActive=Boolean(zener&&out>5.1);
   if(zener)out=Math.min(out,5.1);
+  lastRaw=raw;
+  lastOut=out;
   inputHistory.push(raw);
   outputHistory.push(out);
   if(inputHistory.length>maxSamples){inputHistory.shift();outputHistory.shift();}
   simTime+=step;
 }
-// Pre-warm one 60ms window so initial display and steady-state metrics are immediately populated.
+
+function computeStats(){
+  let sum=0,sumSq=0,min=Infinity,max=-Infinity,ledOnCount=0;
+  const N=Math.max(1,outputHistory.length);
+  for(let i=0;i<outputHistory.length;i++){
+    const v=outputHistory[i];
+    sum+=v;sumSq+=v*v;
+    if(v<min)min=v;if(v>max)max=v;
+    if(v>2.0)ledOnCount++;
+  }
+  const vdc=sum/N, vrms=Math.sqrt(sumSq/N);
+  const rippleRms=Math.sqrt(Math.max(0,vrms*vrms-vdc*vdc));
+  const gamma=vdc>0?rippleRms/vdc:0, eff=vrms>0?(vdc/vrms)**2*100:0;
+  const vpp=outputHistory.length?(max-min):0;
+  const ledDuty=(ledOnCount/N)*100;
+  return {vdc,vrms,rippleRms,gamma,eff,vpp,ledDuty};
+}
+
+// Pre-warm one 60ms window and seed device steady states so initial display is immediately populated.
 (function init(){
   const mode=elM.value, filter=+elF.value, zener=+elZ.value, Vm=+elV.value, C=+elC.value*1e-6;
   for(let i=0;i<maxSamples;i++) stepPhysics(mode,filter,zener,Vm,C);
+  const st=computeStats();
+  dev.motorRpm=st.vdc*160;
+  dev.motorMin=dev.motorRpm;
+  dev.motorMax=dev.motorRpm;
+  dev.lampHeat=clamp((st.vrms/14)**2,0,1);
+  dev.lampAvg=dev.lampHeat;
+  dev.lampPowerMw=(st.vrms*st.vrms/R)*1000;
+  dev.ledMa=lastOut>2.0?((lastOut-2.0)/330)*1000:0;
+  dev.ledLevel=clamp(dev.ledMa/25,0,1);
+  dev.ledDuty=st.ledDuty;
+  dev.rippleAmp=clamp(st.rippleRms/4.5,0,1);
 })();
-function drawCircuit(w,h,mode,filter,zener){
+
+function stepDevices(dt,st,mode){
+  // 1. DC Motor: first-order inertia responds to instantaneous wave voltage (accelerates faster than coasting)
+  const targetRpm=lastOut*160; // 15V -> 2400 RPM
+  const tauM=targetRpm>=dev.motorRpm?0.17:0.27;
+  dev.motorRpm+=(targetRpm-dev.motorRpm)*(1-Math.exp(-dt/tauM));
+  // Visual angular velocity capped below 4-blade Nyquist to eliminate stroboscopic wagon-wheel aliasing
+  const visualRadPerSec=(dev.motorRpm/2400)*14;
+  dev.motorAngle=(dev.motorAngle+visualRadPerSec*dt)%(Math.PI*2);
+  // Armature current proportional to net drive (Vout - back-EMF)
+  const backEmf=dev.motorRpm/172;
+  dev.motorCurMa=Math.max(0,(lastOut-backEmf)*12);
+  // Decaying min/max envelope tracks live RPM flutter over ~0.9s
+  const envDecay=Math.exp(-dt/0.9);
+  dev.motorMin=dev.motorRpm-(dev.motorRpm-Math.min(dev.motorMin,dev.motorRpm))*envDecay;
+  dev.motorMax=dev.motorRpm+(Math.max(dev.motorMax,dev.motorRpm)-dev.motorRpm)*envDecay;
+
+  // 2. Incandescent Filament Lamp: thermal inertia integrates instantaneous power V^2/R
+  const targetHeat=clamp((lastOut/14)**2,0,1);
+  const tauL=targetHeat>=dev.lampHeat?0.18:0.26;
+  dev.lampHeat+=(targetHeat-dev.lampHeat)*(1-Math.exp(-dt/tauL));
+  dev.lampAvg+=(dev.lampHeat-dev.lampAvg)*(1-Math.exp(-dt/0.8));
+  dev.lampPowerMw=(lastOut*lastOut/R)*1000;
+
+  // 3. LED Driver (Vf = 2.0V, series Rs = 330 ohm): sharp semiconductor cutoff below 2.0V
+  dev.ledMa=lastOut>2.0?((lastOut-2.0)/330)*1000:0;
+  dev.ledLevel+=(clamp(dev.ledMa/25,0,1)-dev.ledLevel)*(1-Math.exp(-dt/0.025));
+  dev.ledDuty=st.ledDuty;
+
+  // 4. AC-Coupled Ripple Buzzer: DC-blocked speaker reacts solely to AC ripple (Vout - Vdc)
+  const acRipple=lastOut-st.vdc;
+  const targetCone=clamp(acRipple/4.5,-1,1);
+  dev.buzzerCone+=(targetCone-dev.buzzerCone)*(1-Math.exp(-dt/0.02));
+  dev.rippleAmp+=(clamp(st.rippleRms/4.0,0,1)-dev.rippleAmp)*(1-Math.exp(-dt/0.08));
+  dev.buzzerPhase=(dev.buzzerPhase+dt*(mode==='h'?5.5:9.5)*dev.rippleAmp)%(Math.PI*2);
+
+  if(audioOn&&audioCtx){
+    const now=audioCtx.currentTime;
+    const rippleFreq=mode==='h'?50:100;
+    rippleOsc.frequency.setTargetAtTime(rippleFreq,now,0.03);
+    const active=elD.value;
+    const rGain=(active==='buzzer'?0.09:0.04)*dev.rippleAmp;
+    rippleGain.gain.setTargetAtTime(rGain,now,0.04);
+
+    const mFreq=75+(dev.motorRpm/2400)*190;
+    motorOsc.frequency.setTargetAtTime(mFreq,now,0.03);
+    const mGain=(active==='motor'?0.055:0.018)*clamp(dev.motorRpm/1800,0,1);
+    motorGain.gain.setTargetAtTime(mGain,now,0.04);
+  }
+}
+
+function toggleAudio(){
+  if(!audioOn){
+    const AC=window.AudioContext||window.webkitAudioContext;
+    if(!AC)return;
+    if(!audioCtx){
+      audioCtx=new AC();
+      const filter=audioCtx.createBiquadFilter();
+      filter.type='lowpass';filter.frequency.value=420;
+      filter.connect(audioCtx.destination);
+
+      rippleOsc=audioCtx.createOscillator();rippleOsc.type='sawtooth';
+      rippleGain=audioCtx.createGain();rippleGain.gain.value=0;
+      rippleOsc.connect(rippleGain);rippleGain.connect(filter);rippleOsc.start();
+
+      motorOsc=audioCtx.createOscillator();motorOsc.type='triangle';
+      motorGain=audioCtx.createGain();motorGain.gain.value=0;
+      motorOsc.connect(motorGain);motorGain.connect(filter);motorOsc.start();
+    }
+    if(audioCtx.state==='suspended')audioCtx.resume();
+    audioOn=true;
+    elAudioBtn.textContent='🔊 AUDIO ON';
+    elAudioBtn.classList.add('on');
+    elAudioBtn.setAttribute('aria-pressed','true');
+  }else{
+    audioOn=false;
+    if(audioCtx&&rippleGain&&motorGain){
+      const now=audioCtx.currentTime;
+      rippleGain.gain.setTargetAtTime(0,now,0.02);
+      motorGain.gain.setTargetAtTime(0,now,0.02);
+    }
+    elAudioBtn.textContent='🔇 AUDIO OFF';
+    elAudioBtn.classList.remove('on');
+    elAudioBtn.setAttribute('aria-pressed','false');
+  }
+}
+elAudioBtn.addEventListener('click',toggleAudio);
+
+function drawCircuit(w,h,mode,filter,zener,activeDev){
   x1.clearRect(0,0,w,h);
   if(w<20||h<20)return;
   x1.strokeStyle='rgba(56,189,248,.06)';x1.lineWidth=1;
   for(let i=0;i<w;i+=20){x1.beginPath();x1.moveTo(i,0);x1.lineTo(i,h);x1.stroke();}
   for(let i=0;i<h;i+=20){x1.beginPath();x1.moveTo(0,i);x1.lineTo(w,i);x1.stroke();}
-  const VW=380, VH=220, cy=110;
-  const s=Math.min((w-16)/VW,(h-16)/VH,1.5);
+
+  const VW=440, VH=220, cy=110;
+  const s=Math.min((w-16)/VW,(h-16)/VH,1.45);
   x1.save();
   x1.translate(w/2-(VW*s)/2,h/2-(VH*s)/2);
   x1.scale(s,s);
+
   const pos=Math.sin(2*Math.PI*freq*simTime)>=0;
   x1.strokeStyle='#94a3b8';x1.lineWidth=2;
   x1.beginPath();x1.arc(45,cy,20,0,Math.PI*2);x1.stroke();
   x1.beginPath();x1.moveTo(35,cy);x1.quadraticCurveTo(40,cy-8,45,cy);x1.quadraticCurveTo(50,cy+8,55,cy);x1.stroke();
   x1.fillStyle='#38bdf8';x1.font='11px monospace';x1.fillText('50Hz AC',22,cy+35);
+
   x1.strokeStyle='#475569';x1.lineWidth=2;x1.beginPath();
   x1.moveTo(45,cy-20);x1.lineTo(45,cy-65);x1.lineTo(140,cy-65);
   x1.moveTo(45,cy+20);x1.lineTo(45,cy+65);x1.lineTo(140,cy+65);
-  x1.moveTo(185,cy);x1.lineTo(345,cy);
-  x1.moveTo(95,cy);x1.lineTo(95,cy+85);x1.lineTo(345,cy+85);
+  x1.moveTo(185,cy);x1.lineTo(400,cy);
+  x1.moveTo(95,cy);x1.lineTo(95,cy+85);x1.lineTo(400,cy+85);
   x1.stroke();
+
   const diagAngle=Math.atan2(65,45);
   if(mode==='h'){
     x1.beginPath();x1.moveTo(140,cy-65);x1.lineTo(185,cy);x1.moveTo(140,cy+65);x1.lineTo(95,cy);x1.stroke();
@@ -133,25 +292,63 @@ function drawCircuit(w,h,mode,filter,zener){
     diode(162,cy-32,diagAngle,pos);diode(118,cy+32,diagAngle,pos);
     diode(162,cy+32,-diagAngle,!pos);diode(118,cy-32,-diagAngle,!pos);
   }
+
   if(filter){
     x1.strokeStyle='#10b981';x1.beginPath();
-    x1.moveTo(265,cy);x1.lineTo(265,cy+38);
-    x1.moveTo(253,cy+38);x1.lineTo(277,cy+38);
-    x1.moveTo(253,cy+46);x1.lineTo(277,cy+46);
-    x1.moveTo(265,cy+46);x1.lineTo(265,cy+85);
-    x1.stroke();x1.fillStyle='#10b981';x1.fillText('C',242,cy+46);
+    x1.moveTo(260,cy);x1.lineTo(260,cy+38);
+    x1.moveTo(248,cy+38);x1.lineTo(272,cy+38);
+    x1.moveTo(248,cy+46);x1.lineTo(272,cy+46);
+    x1.moveTo(260,cy+46);x1.lineTo(260,cy+85);
+    x1.stroke();x1.fillStyle='#10b981';x1.fillText('C',238,cy+46);
   }
   if(zener){
-    x1.strokeStyle='#f43f5e';x1.beginPath();x1.moveTo(305,cy);x1.lineTo(305,cy+85);x1.stroke();
-    diode(305,cy+42,-Math.PI/2,lastZenerActive,true);
-    x1.fillStyle='#f43f5e';x1.fillText('5.1V*',288,cy+22);
+    x1.strokeStyle='#f43f5e';x1.beginPath();x1.moveTo(300,cy);x1.lineTo(300,cy+85);x1.stroke();
+    diode(300,cy+42,-Math.PI/2,lastZenerActive,true);
+    x1.fillStyle='#f43f5e';x1.fillText('5.1V*',284,cy-8);
   }
-  x1.strokeStyle='#f59e0b';x1.strokeRect(338,cy+22,14,40);
-  x1.beginPath();x1.moveTo(345,cy);x1.lineTo(345,cy+22);x1.moveTo(345,cy+62);x1.lineTo(345,cy+85);x1.stroke();
-  x1.fillStyle='#f59e0b';x1.fillText('RL 1kΩ',320,cy+100);
+
+  // Reference load resistor RL 1kΩ
+  x1.strokeStyle='#f59e0b';x1.strokeRect(333,cy+22,14,40);
+  x1.beginPath();x1.moveTo(340,cy);x1.lineTo(340,cy+22);x1.moveTo(340,cy+62);x1.lineTo(340,cy+85);x1.stroke();
+  x1.fillStyle='#f59e0b';x1.fillText('RL 1kΩ',318,cy+100);
+
+  // Connected reactive load terminal at x=400
+  const dx=400, dy=cy+42;
+  x1.strokeStyle='#38bdf8';x1.lineWidth=2;
+  x1.beginPath();x1.moveTo(dx,cy);x1.lineTo(dx,dy-17);x1.moveTo(dx,dy+17);x1.lineTo(dx,cy+85);x1.stroke();
+  if(activeDev==='motor'){
+    x1.fillStyle='rgba(56,189,248,.12)';x1.strokeStyle='#38bdf8';
+    x1.beginPath();x1.arc(dx,dy,17,0,Math.PI*2);x1.fill();x1.stroke();
+    x1.save();x1.translate(dx,dy);x1.rotate(dev.motorAngle);
+    x1.strokeStyle='#34d399';x1.lineWidth=1.5;
+    x1.beginPath();x1.moveTo(-10,0);x1.lineTo(10,0);x1.moveTo(0,-10);x1.lineTo(0,10);x1.stroke();
+    x1.restore();
+    x1.fillStyle='#38bdf8';x1.fillText('MOTOR',382,cy+100);
+  }else if(activeDev==='lamp'){
+    const g=dev.lampHeat;
+    x1.fillStyle=`rgba(250,204,21,${0.08+g*0.45})`;x1.strokeStyle='#facc15';
+    x1.beginPath();x1.arc(dx,dy,16,0,Math.PI*2);x1.fill();x1.stroke();
+    x1.beginPath();x1.moveTo(dx-9,dy-9);x1.lineTo(dx+9,dy+9);x1.moveTo(dx+9,dy-9);x1.lineTo(dx-9,dy+9);x1.stroke();
+    x1.fillStyle='#facc15';x1.fillText('LAMP',385,cy+100);
+  }else if(activeDev==='led'){
+    const on=dev.ledMa>0.5;
+    diode(dx,dy,Math.PI/2,on,false);
+    if(on){
+      x1.strokeStyle='#34d399';x1.lineWidth=1.5;
+      x1.beginPath();x1.moveTo(dx+12,dy-4);x1.lineTo(dx+20,dy-11);x1.moveTo(dx+12,dy+4);x1.lineTo(dx+20,dy-3);x1.stroke();
+    }
+    x1.fillStyle='#34d399';x1.fillText('LED',389,cy+100);
+  }else{
+    const vib=dev.buzzerCone*3;
+    x1.strokeStyle='#a855f7';x1.fillStyle='rgba(168,85,247,.18)';
+    x1.beginPath();x1.rect(dx-7,dy-10,7,20);x1.fill();x1.stroke();
+    x1.beginPath();x1.moveTo(dx,dy-10);x1.lineTo(dx+12+vib,dy-17);x1.lineTo(dx+12+vib,dy+17);x1.lineTo(dx,dy+10);x1.closePath();x1.fill();x1.stroke();
+    x1.fillStyle='#a855f7';x1.fillText('BUZZER',380,cy+100);
+  }
   x1.restore();
 }
-function drawScope(W,H,mode,filter,zener){
+
+function drawScope(W,H,mode,filter,zener,st){
   x2.clearRect(0,0,W,H);
   if(W<20||H<20)return;
   const my=H*0.70, sy=(my-24)/16;
@@ -166,6 +363,7 @@ function drawScope(W,H,mode,filter,zener){
     x2.beginPath();x2.moveTo(0,y);x2.lineTo(W,y);x2.stroke();
     x2.fillText(v+'V',6,y-3);
   });
+
   // Rectified input reference trace
   x2.strokeStyle='#475569';x2.lineWidth=1.5;x2.beginPath();
   const nLen=inputHistory.length;
@@ -174,25 +372,23 @@ function drawScope(W,H,mode,filter,zener){
     i?x2.lineTo(px,y):x2.moveTo(px,y);
   }
   x2.stroke();
+
   // Output trace
   x2.strokeStyle='#38bdf8';x2.lineWidth=2.5;x2.shadowColor='#38bdf8';x2.shadowBlur=8;x2.beginPath();
-  let sum=0,sumSq=0,min=Infinity,max=-Infinity;
   for(let i=0;i<outputHistory.length;i++){
     const v=outputHistory[i], px=i*(W-1)/Math.max(1,outputHistory.length-1), y=my-v*sy;
     i?x2.lineTo(px,y):x2.moveTo(px,y);
-    sum+=v;sumSq+=v*v;if(v<min)min=v;if(v>max)max=v;
   }
   x2.stroke();x2.shadowBlur=0;
-  const N=Math.max(1,outputHistory.length), vdc=sum/N, vrms=Math.sqrt(sumSq/N);
-  const rippleRms=Math.sqrt(Math.max(0,vrms*vrms-vdc*vdc));
-  const gamma=vdc>0?rippleRms/vdc:0, eff=vrms>0?(vdc/vrms)**2*100:0;
+
   x2.fillStyle='#94a3b8';x2.font='11px monospace';
   x2.fillText('OUTPUT RIPPLE (RECENT 60 ms)',14,H-68);
+
   const barVals=[
-    Math.min(1,vdc/15),
-    Math.min(1,gamma),
+    Math.min(1,st.vdc/15),
+    Math.min(1,st.gamma),
     mode==='b'?0.812:0.406,
-    outputHistory.length?Math.min(1,(max-min)/15):0,
+    Math.min(1,st.vpp/15),
     zener?0.2:0.75
   ];
   const labels=['DC LEVEL','RIPPLE RMS','TUF*','VARIATION','ZENER*'];
@@ -206,28 +402,204 @@ function drawScope(W,H,mode,filter,zener){
     x2.fillStyle='#94a3b8';
     x2.fillText(labels[idx],bx,H-4);
   });
-  setText(elVdc,vdc.toFixed(2)+'V');
-  setText(elVrms,vrms.toFixed(2)+'V');
-  setText(elGamma,gamma.toFixed(3));
-  setText(elEff,eff.toFixed(1)+'%');
+
+  setText(elVdc,st.vdc.toFixed(2)+'V');
+  setText(elVrms,st.vrms.toFixed(2)+'V');
+  setText(elGamma,st.gamma.toFixed(3));
+  setText(elEff,st.eff.toFixed(1)+'%');
 }
+
+function drawCardShell(x,y,w,h,title,badge,accent,selected){
+  x3.save();
+  x3.fillStyle=selected?'rgba(56,189,248,.07)':'rgba(15,23,42,.55)';
+  x3.strokeStyle=selected?accent:'#1e293b';
+  x3.lineWidth=selected?1.8:1;
+  x3.beginPath();x3.roundRect(x,y,w,h,8);x3.fill();x3.stroke();
+  x3.fillStyle='#e2e8f0';x3.font='bold 11px monospace';
+  x3.fillText(title,x+10,y+18);
+  x3.fillStyle=accent;x3.font='10px monospace';
+  const bw=x3.measureText(badge).width;
+  x3.fillText(badge,x+w-10-bw,y+18);
+  x3.restore();
+}
+
+function drawDevices(W,H,st,mode,zener,activeDev){
+  x3.clearRect(0,0,W,H);
+  if(W<40||H<40)return;
+  x3.fillStyle='#94a3b8';x3.font='bold 11px monospace';
+  x3.fillText('REACTIVE OUTPUT DEVICES (LIVE WAVE RESPONSE)',12,18);
+  const pad=10, topY=26, gap=8;
+  const cw=(W-pad*2-gap)/2, ch=(H-topY-pad-gap)/2;
+  const rects=[
+    {id:'motor',x:pad,y:topY,w:cw,h:ch},
+    {id:'lamp',x:pad+cw+gap,y:topY,w:cw,h:ch},
+    {id:'led',x:pad,y:topY+ch+gap,w:cw,h:ch},
+    {id:'buzzer',x:pad+cw+gap,y:topY+ch+gap,w:cw,h:ch}
+  ];
+
+  // 1. DC MOTOR
+  {
+    const r=rects[0], flutter=Math.round((dev.motorMax-dev.motorMin)/2);
+    const mStatus=zener&&lastZenerActive?'ZENER LOCK':flutter>120?'PULSATING':dev.motorRpm<450?'LOW RPM':'SMOOTH DC';
+    const mCol=flutter>120?'#f59e0b':'#38bdf8';
+    drawCardShell(r.x,r.y,r.w,r.h,'DC MOTOR',mStatus,mCol,activeDev==='motor');
+
+    const cx=r.x+r.w*0.5, cy=r.y+r.h*0.48;
+    const rad=Math.min(r.w,r.h)*0.24;
+    // Outer stator ring + speed arc
+    x3.strokeStyle='#1e293b';x3.lineWidth=5;
+    x3.beginPath();x3.arc(cx,cy,rad+6,0,Math.PI*2);x3.stroke();
+    const frac=clamp(dev.motorRpm/2400,0,1);
+    x3.strokeStyle=mCol;x3.lineWidth=4;
+    x3.beginPath();x3.arc(cx,cy,rad+6,-Math.PI/2,-Math.PI/2+frac*Math.PI*2);x3.stroke();
+
+    // Rotor blades
+    x3.save();x3.translate(cx,cy);x3.rotate(dev.motorAngle);
+    for(let k=0;k<4;k++){
+      x3.rotate(Math.PI/2);
+      x3.fillStyle=mCol;x3.globalAlpha=0.82;
+      x3.beginPath();x3.moveTo(0,0);x3.quadraticCurveTo(rad*0.45,-rad*0.35,rad*0.92,-rad*0.12);
+      x3.quadraticCurveTo(rad*0.5,rad*0.25,0,0);x3.fill();
+    }
+    x3.globalAlpha=1;x3.fillStyle='#e2e8f0';x3.beginPath();x3.arc(0,0,4,0,Math.PI*2);x3.fill();
+    x3.restore();
+
+    x3.fillStyle='#e2e8f0';x3.font='bold 12px monospace';
+    x3.fillText(`${Math.round(dev.motorRpm)} RPM`,r.x+10,r.y+r.h-22);
+    x3.fillStyle='#94a3b8';x3.font='10px monospace';
+    x3.fillText(`±${flutter} RPM  ${dev.motorCurMa.toFixed(0)}mA`,r.x+10,r.y+r.h-8);
+  }
+
+  // 2. FILAMENT LAMP
+  {
+    const r=rects[1], heat=dev.lampHeat, pct=Math.round(heat*100);
+    const flicker=Math.abs(dev.lampHeat-dev.lampAvg)>0.035;
+    const lStatus=flicker?'FLICKER':pct>70?'BRIGHT':pct>25?'WARM GLOW':'DIM';
+    const lCol='#facc15';
+    drawCardShell(r.x,r.y,r.w,r.h,'FILAMENT LAMP',lStatus,lCol,activeDev==='lamp');
+
+    const cx=r.x+r.w*0.5, cy=r.y+r.h*0.47;
+    const rad=Math.min(r.w,r.h)*0.22;
+    if(heat>0.03){
+      const grad=x3.createRadialGradient(cx,cy,2,cx,cy,rad*1.9);
+      grad.addColorStop(0,`rgba(254,240,138,${0.85*heat})`);
+      grad.addColorStop(0.5,`rgba(250,204,21,${0.35*heat})`);
+      grad.addColorStop(1,'rgba(250,204,21,0)');
+      x3.fillStyle=grad;x3.beginPath();x3.arc(cx,cy,rad*1.9,0,Math.PI*2);x3.fill();
+    }
+    x3.strokeStyle=`rgba(250,204,21,${0.35+heat*0.65})`;x3.lineWidth=2;
+    x3.beginPath();x3.arc(cx,cy,rad,0,Math.PI*2);x3.stroke();
+    x3.fillStyle='#475569';x3.fillRect(cx-rad*0.4,cy+rad-1,rad*0.8,7);
+    // Glowing coiled filament
+    const rC=Math.round(110+145*heat), gC=Math.round(60+185*Math.pow(heat,1.2)), bC=Math.round(40+140*Math.pow(heat,2));
+    x3.strokeStyle=`rgb(${rC},${gC},${bC})`;x3.lineWidth=2.5;
+    x3.beginPath();x3.moveTo(cx-rad*0.45,cy+rad*0.35);
+    x3.lineTo(cx-rad*0.22,cy-rad*0.25);x3.lineTo(cx,cy+rad*0.15);
+    x3.lineTo(cx+rad*0.22,cy-rad*0.25);x3.lineTo(cx+rad*0.45,cy+rad*0.35);
+    x3.stroke();
+
+    x3.fillStyle='#e2e8f0';x3.font='bold 12px monospace';
+    x3.fillText(`${pct}% GLOW`,r.x+10,r.y+r.h-22);
+    x3.fillStyle='#94a3b8';x3.font='10px monospace';
+    x3.fillText(`P: ${dev.lampPowerMw.toFixed(0)}mW  Vrms:${st.vrms.toFixed(1)}V`,r.x+10,r.y+r.h-8);
+  }
+
+  // 3. LED DRIVER (2.0V Vf)
+  {
+    const r=rects[2], over=dev.ledMa>28, conducting=dev.ledMa>0.2;
+    const dStatus=over?'OVERDRIVE!':dev.ledDuty<92&&conducting?'BLINKING':conducting?'SOLID ON':'CUTOFF (<2V)';
+    const dCol=over?'#f43f5e':'#10b981';
+    drawCardShell(r.x,r.y,r.w,r.h,'LED (Vf 2.0V)',dStatus,dCol,activeDev==='led');
+
+    const cx=r.x+r.w*0.5, cy=r.y+r.h*0.48;
+    const rad=Math.min(r.w,r.h)*0.20, lvl=dev.ledLevel;
+    if(lvl>0.02){
+      const grad=x3.createRadialGradient(cx,cy,2,cx,cy,rad*2.0);
+      grad.addColorStop(0,over?`rgba(244,63,94,${0.85*lvl})`:`rgba(16,185,129,${0.85*lvl})`);
+      grad.addColorStop(1,'rgba(16,185,129,0)');
+      x3.fillStyle=grad;x3.beginPath();x3.arc(cx,cy,rad*2.0,0,Math.PI*2);x3.fill();
+    }
+    x3.fillStyle=conducting?(over?`rgba(244,63,94,${0.3+0.7*lvl})`:`rgba(16,185,129,${0.25+0.75*lvl})`):'rgba(30,41,59,.6)';
+    x3.strokeStyle=conducting?dCol:'#475569';x3.lineWidth=2;
+    x3.beginPath();x3.arc(cx,cy-rad*0.1,rad,Math.PI,0);x3.lineTo(cx+rad,cy+rad*0.65);x3.lineTo(cx-rad,cy+rad*0.65);x3.closePath();x3.fill();x3.stroke();
+    x3.fillStyle='#94a3b8';x3.fillRect(cx-rad*0.45,cy+rad*0.65,3,10);x3.fillRect(cx+rad*0.3,cy+rad*0.65,3,10);
+
+    x3.fillStyle='#e2e8f0';x3.font='bold 12px monospace';
+    x3.fillText(`${dev.ledMa.toFixed(1)} mA`,r.x+10,r.y+r.h-22);
+    x3.fillStyle='#94a3b8';x3.font='10px monospace';
+    x3.fillText(`DUTY: ${dev.ledDuty.toFixed(0)}%  Rs:330Ω`,r.x+10,r.y+r.h-8);
+  }
+
+  // 4. AC-COUPLED RIPPLE BUZZER
+  {
+    const r=rects[3], amp=dev.rippleAmp;
+    const bStatus=amp<0.05?'QUIET DC':amp<0.28?'FAINT HUM':(mode==='h'?'50Hz BUZZ':'100Hz HUM');
+    const bCol='#a855f7';
+    drawCardShell(r.x,r.y,r.w,r.h,'RIPPLE BUZZER',bStatus,bCol,activeDev==='buzzer');
+
+    const cx=r.x+r.w*0.42, cy=r.y+r.h*0.48;
+    const rad=Math.min(r.w,r.h)*0.22, coneShift=dev.buzzerCone*5;
+    // Magnet & vibrating cone
+    x3.fillStyle='#334155';x3.strokeStyle='#a855f7';x3.lineWidth=2;
+    x3.beginPath();x3.rect(cx-rad*0.8,cy-rad*0.45,rad*0.45,rad*0.9);x3.fill();x3.stroke();
+    x3.fillStyle='rgba(168,85,247,.22)';
+    x3.beginPath();x3.moveTo(cx-rad*0.35,cy-rad*0.45);
+    x3.lineTo(cx+rad*0.45+coneShift,cy-rad*0.95);
+    x3.lineTo(cx+rad*0.45+coneShift,cy+rad*0.95);
+    x3.lineTo(cx-rad*0.35,cy+rad*0.45);
+    x3.closePath();x3.fill();x3.stroke();
+
+    // Animated sound wave arcs proportional to AC ripple amplitude
+    if(amp>0.04){
+      for(let k=0;k<3;k++){
+        const p=((dev.buzzerPhase/(Math.PI*2)+k/3)%1);
+        x3.strokeStyle=`rgba(168,85,247,${(1-p)*amp*0.95})`;x3.lineWidth=1.8;
+        x3.beginPath();x3.arc(cx+rad*0.55,cy,6+p*rad*1.2,-0.65,0.65);x3.stroke();
+      }
+    }
+
+    x3.fillStyle='#e2e8f0';x3.font='bold 12px monospace';
+    x3.fillText(`Vpp ${st.vpp.toFixed(2)}V`,r.x+10,r.y+r.h-22);
+    x3.fillStyle='#94a3b8';x3.font='10px monospace';
+    x3.fillText(`AC HUM: ${Math.round(amp*100)}%  γ:${st.gamma.toFixed(2)}`,r.x+10,r.y+r.h-8);
+  }
+}
+
+c3.addEventListener('click',(e)=>{
+  const rect=c3.getBoundingClientRect();
+  const px=e.clientX-rect.left, py=e.clientY-rect.top;
+  const col=px<rect.width/2?0:1;
+  const row=py<(26+(rect.height-26)/2)?0:1;
+  const ids=['motor','lamp','led','buzzer'];
+  elD.value=ids[row*2+col];
+});
+
 function loop(ts){
   if(lastTs===null)lastTs=ts;
   const dt=Math.min(0.05,Math.max(0,(ts-lastTs)/1000));
   lastTs=ts;
-  const mode=elM.value, filter=+elF.value, zener=+elZ.value;
+
+  const mode=elM.value, filter=+elF.value, zener=+elZ.value, activeDev=elD.value;
   const Vm=+elV.value, C=+elC.value*1e-6;
   setText(elVt,Vm+'V');
   setText(elCt,(C*1e6).toFixed(0)+'µF');
+
   timeAcc+=dt*simSpeed;
   while(timeAcc>=step){
     stepPhysics(mode,filter,zener,Vm,C);
     timeAcc-=step;
   }
+
+  const st=computeStats();
+  stepDevices(dt,st,mode);
+
   const s1=syncCanvas(c1,x1);
-  drawCircuit(s1.w,s1.h,mode,filter,zener);
+  drawCircuit(s1.w,s1.h,mode,filter,zener,activeDev);
   const s2=syncCanvas(c2,x2);
-  drawScope(s2.w,s2.h,mode,filter,zener);
+  drawScope(s2.w,s2.h,mode,filter,zener,st);
+  const s3=syncCanvas(c3,x3);
+  drawDevices(s3.w,s3.h,st,mode,zener,activeDev);
+
   requestAnimationFrame(loop);
 }
 requestAnimationFrame(loop);
